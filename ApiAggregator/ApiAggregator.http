@@ -1,6 +1,17 @@
 @ApiAggregator_HostAddress = http://localhost:5145
 
-GET {{ApiAggregator_HostAddress}}/weatherforecast/
+### Aggregate across all 3 providers (default query = dotnet)
+GET {{ApiAggregator_HostAddress}}/api/aggregation?query=dotnet&limitPerProvider=5
 Accept: application/json
 
-###
+### Filter by category and sort by date descending
+GET {{ApiAggregator_HostAddress}}/api/aggregation?query=dotnet&category=news&sortBy=Date&sortOrder=Descending&limitPerProvider=5
+Accept: application/json
+
+### Filter by source and date range
+GET {{ApiAggregator_HostAddress}}/api/aggregation?query=csharp&source=GitHub&fromDate=2024-01-01T00:00:00Z&sortBy=Relevance
+Accept: application/json
+
+### Sort by title ascending across all providers
+GET {{ApiAggregator_HostAddress}}/api/aggregation?query=athens&sortBy=Title&sortOrder=Ascending&limitPerProvider=3
+Accept: application/json
