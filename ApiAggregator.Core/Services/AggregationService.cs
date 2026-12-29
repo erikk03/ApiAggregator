@@ -11,6 +11,7 @@ public sealed class AggregationService(
     IEnumerable<IExternalApiProvider> providers,
     IMemoryCache cache,
     IOptions<AggregationCacheOptions> cacheOptions,
+    IStatisticsService statisticsService,
     TimeProvider timeProvider,
     ILogger<AggregationService> logger) : IAggregationService
 {
@@ -109,6 +110,7 @@ public sealed class AggregationService(
         {
             var items = await provider.FetchAsync(normalizedQuery, limit, cancellationToken);
             var elapsedMs = (long)timeProvider.GetElapsedTime(startedAt).TotalMilliseconds;
+            statisticsService.RecordRequest(provider.Name, elapsedMs);
 
             var options = cacheOptions.Value;
             cache.Set(freshCacheKey, items, TimeSpan.FromSeconds(options.FreshCacheDurationSeconds));
@@ -130,6 +132,7 @@ public sealed class AggregationService(
         catch (Exception ex)
         {
             var elapsedMs = (long)timeProvider.GetElapsedTime(startedAt).TotalMilliseconds;
+            statisticsService.RecordRequest(provider.Name, elapsedMs);
 
             logger.LogWarning(
                 ex,

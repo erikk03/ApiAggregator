@@ -9,6 +9,7 @@ public static class DependencyInjection
     public static IServiceCollection AddCore(this IServiceCollection services)
     {
         services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IStatisticsService, InMemoryStatisticsService>();
         services.AddScoped<IAggregationService, AggregationService>();
 
         return services;

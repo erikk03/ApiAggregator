@@ -15,3 +15,7 @@ Accept: application/json
 ### Sort by title ascending across all providers
 GET {{ApiAggregator_HostAddress}}/api/aggregation?query=athens&sortBy=Title&sortOrder=Ascending&limitPerProvider=3
 Accept: application/json
+
+### Retrieve per-API request statistics and performance buckets
+GET {{ApiAggregator_HostAddress}}/api/statistics
+Accept: application/json
