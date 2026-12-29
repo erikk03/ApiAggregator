@@ -6,7 +6,6 @@ using ApiAggregator.Infrastructure.Integrations.HackerNews;
 using ApiAggregator.Infrastructure.Integrations.Wikipedia;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Http.Resilience;
 using Polly;
 
 namespace ApiAggregator.Infrastructure;
@@ -57,7 +56,7 @@ public static class DependencyInjection
         return services;
     }
 
-    private static IHttpClientBuilder AddResiliencePolicy(
+    private static void AddResiliencePolicy(
         this IHttpClientBuilder builder,
         ResilienceOptions resilience)
     {
@@ -73,7 +72,5 @@ public static class DependencyInjection
             handler.CircuitBreaker.SamplingDuration =
                 TimeSpan.FromSeconds(Math.Max(10, resilience.AttemptTimeoutSeconds * 2));
         });
-
-        return builder;
     }
 }

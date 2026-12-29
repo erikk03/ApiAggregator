@@ -23,9 +23,7 @@ public sealed class GitHubApiProvider(HttpClient httpClient) : IExternalApiProvi
             return [];
         }
 
-        return response.Items
-            .Select(MapToAggregatedItem)
-            .ToList();
+        return [.. response.Items.Select(MapToAggregatedItem)];
     }
 
     private AggregatedItem MapToAggregatedItem(GitHubRepositoryItem repo)

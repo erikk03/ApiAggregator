@@ -26,9 +26,7 @@ public sealed partial class WikipediaApiProvider(HttpClient httpClient) : IExter
             return [];
         }
 
-        return items
-            .Select((item, index) => MapToAggregatedItem(item, index, items.Count))
-            .ToList();
+        return [.. items.Select((item, index) => MapToAggregatedItem(item, index, items.Count))];
     }
 
     private AggregatedItem MapToAggregatedItem(WikipediaSearchItem item, int rankIndex, int totalCount)

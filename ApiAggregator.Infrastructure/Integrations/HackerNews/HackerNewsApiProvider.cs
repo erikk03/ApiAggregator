@@ -23,10 +23,7 @@ public sealed class HackerNewsApiProvider(HttpClient httpClient) : IExternalApiP
             return [];
         }
 
-        return response.Hits
-            .Where(hit => !string.IsNullOrWhiteSpace(hit.Title))
-            .Select(MapToAggregatedItem)
-            .ToList();
+        return [.. response.Hits.Where(hit => !string.IsNullOrWhiteSpace(hit.Title)).Select(MapToAggregatedItem)];
     }
 
     private AggregatedItem MapToAggregatedItem(HackerNewsHit hit)

@@ -12,7 +12,11 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
     {
         if (exception is OperationCanceledException && httpContext.RequestAborted.IsCancellationRequested)
         {
-            logger.LogInformation("Request was cancelled by the client: {Path}", httpContext.Request.Path);
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                logger.LogInformation("Request was cancelled by the client: {Path}", httpContext.Request.Path.Value);
+            }
+
             httpContext.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
             return true;
         }
@@ -24,7 +28,7 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
         };
 
         logger.LogError(exception, "Unhandled exception while processing {Method} {Path}",
-            httpContext.Request.Method, httpContext.Request.Path);
+            httpContext.Request.Method, httpContext.Request.Path.Value);
 
         var problemDetails = new ProblemDetails
         {

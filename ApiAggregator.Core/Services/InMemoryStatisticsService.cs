@@ -66,17 +66,17 @@ public sealed class InMemoryStatisticsService(TimeProvider timeProvider) : IStat
                 _totalRequests++;
                 _totalResponseTimeMs += durationMs;
 
-                if (durationMs < FastThresholdMs)
+                switch (durationMs)
                 {
-                    _fastCount++;
-                }
-                else if (durationMs <= SlowThresholdMs)
-                {
-                    _averageCount++;
-                }
-                else
-                {
-                    _slowCount++;
+                    case < FastThresholdMs:
+                        _fastCount++;
+                        break;
+                    case <= SlowThresholdMs:
+                        _averageCount++;
+                        break;
+                    default:
+                        _slowCount++;
+                        break;
                 }
 
                 _recentSamples.Enqueue((timestamp, durationMs));
@@ -112,13 +112,10 @@ public sealed class InMemoryStatisticsService(TimeProvider timeProvider) : IStat
                 long count = 0;
                 long total = 0;
 
-                foreach (var sample in _recentSamples)
+                foreach (var sample in _recentSamples.Where(sample => sample.Timestamp >= cutoff))
                 {
-                    if (sample.Timestamp >= cutoff)
-                    {
-                        count++;
-                        total += sample.DurationMs;
-                    }
+                    count++;
+                    total += sample.DurationMs;
                 }
 
                 return count == 0 ? null : Math.Round((double)total / count, 2);

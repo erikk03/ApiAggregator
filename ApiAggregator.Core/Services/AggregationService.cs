@@ -56,7 +56,7 @@ public sealed class AggregationService(
             throw new ArgumentException("Query parameter cannot be empty.", nameof(query));
         }
 
-        if (query.FromDate.HasValue && query.ToDate.HasValue && query.FromDate > query.ToDate)
+        if (query is { FromDate: { } from, ToDate: { } to } && from > to)
         {
             throw new ArgumentException("fromDate cannot be later than toDate.", nameof(query));
         }
