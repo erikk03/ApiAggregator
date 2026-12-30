@@ -1,6 +1,6 @@
 # API Aggregator (.NET 10)
 
-An extensible ASP.NET Core Web API service that fetches data from multiple external APIs in parallel, normalizes the responses into a unified schema, supports filtering and sorting, optimizes repeated requests with in-memory caching, handles transient failures with Polly v8 resilience and stale-cache fallback, and tracks thread-safe per-API performance statistics.
+An extensible ASP.NET Core Web API service that fetches data from multiple external APIs in parallel, normalizes the responses into a unified schema, supports filtering and sorting, optimizes repeated requests with in-memory caching, handles transient failures with Polly v8 resilience and stale-cache fallback, tracks thread-safe per-API performance statistics, secures endpoints with JWT Bearer authentication, and monitors performance anomalies via a background service.
 
 ---
 
@@ -9,18 +9,18 @@ An extensible ASP.NET Core Web API service that fetches data from multiple exter
 The solution follows **pragmatic Clean Architecture (Ports & Adapters)** and **SOLID** principles with compiler-enforced dependency direction:
 
 ```text
-ApiAggregator (Web API Host - Controllers, Middleware, Program.cs)
+ApiAggregator (Web API Host — Controllers, JWT Auth, Middleware, Program.cs)
      │                        │
      ▼                        ▼
-ApiAggregator.Core ◄──── ApiAggregator.Infrastructure (External Integrations)
+ApiAggregator.Core ◄──── ApiAggregator.Infrastructure (External Integrations & Monitor)
 ```
 
 | Project | Responsibility | Dependencies |
 | :--- | :--- | :--- |
 | **`ApiAggregator.Core`** | Unified models (`AggregatedItem`, `AggregationQuery`, `AggregationResponse`, `ApiStatisticsDto`), ports (`IExternalApiProvider`, `IAggregationService`, `IStatisticsService`), parallel orchestration (`AggregationService`), and thread-safe metrics (`InMemoryStatisticsService`). | Abstractions only (zero ASP.NET Core, `HttpClient`, or Polly dependencies) |
-| **`ApiAggregator.Infrastructure`** | External API adapters (`GitHub`, `HackerNews`, `Wikipedia`), `internal` upstream DTOs (Anti-Corruption Layer), strongly-typed options, typed `HttpClient` setup, and Polly v8 resilience policies. | `ApiAggregator.Core` |
-| **`ApiAggregator`** | Thin HTTP layer (`AggregationController`, `StatisticsController`), global RFC 7807 `ProblemDetails` exception handler (`GlobalExceptionHandler`), OpenAPI + Scalar docs, and DI composition root (`Program.cs`). | `ApiAggregator.Core`, `ApiAggregator.Infrastructure` |
-| **`ApiAggregator.Tests`** | xUnit unit test suite covering parallel execution, filtering/sorting, caching, stale/partial fallback, provider adapters, and multi-threaded statistics concurrency. | `Core`, `Infrastructure`, `ApiAggregator` |
+| **`ApiAggregator.Infrastructure`** | External API adapters (`GitHub`, `HackerNews`, `Wikipedia`), `internal` upstream DTOs (Anti-Corruption Layer), strongly-typed options, typed `HttpClient` setup, Polly v8 resilience policies, and `PerformanceAnomalyMonitorService` (`BackgroundService`). | `ApiAggregator.Core` |
+| **`ApiAggregator`** | Thin HTTP layer (`AuthController`, `AggregationController`, `StatisticsController`), JWT Bearer auth (`JwtTokenService`, OpenAPI Bearer transformer), global RFC 7807 `ProblemDetails` exception handler (`GlobalExceptionHandler`), OpenAPI + Scalar docs, and DI composition root (`Program.cs`). | `ApiAggregator.Core`, `ApiAggregator.Infrastructure` |
+| **`ApiAggregator.Tests`** | xUnit unit test suite covering parallel execution, filtering/sorting, caching, stale/partial fallback, provider adapters, multi-threaded statistics concurrency, JWT token issuance/validation, and performance anomaly detection. | `Core`, `Infrastructure`, `ApiAggregator` |
 
 > **Architectural note:** Because this is a stateless HTTP integration/orchestration service with no database or complex domain invariants, DDD aggregates/repositories and CQRS/MediatR were intentionally omitted to avoid unnecessary complexity.
 
@@ -84,14 +84,28 @@ dotnet run --project ApiAggregator/ApiAggregator.csproj --launch-profile http
 - **Base URL (HTTPS):** `https://localhost:7283`
 - **Interactive API Docs (Scalar UI, Development):** `http://localhost:5145/scalar/v1`
 - **OpenAPI JSON Spec:** `http://localhost:5145/openapi/v1.json`
-- **Ready-to-run HTTP requests:** `ApiAggregator/ApiAggregator.http`
+- **Ready-to-run HTTP requests (including JWT login):** `ApiAggregator/ApiAggregator.http`
 
 ### Configuration (`ApiAggregator/appsettings.json`)
 ```json
 {
+  "Jwt": {
+    "Issuer": "ApiAggregator",
+    "Audience": "ApiAggregatorClients",
+    "SigningKey": "DevOnly-SuperSecret-ApiAggregator-Jwt-Key-ChangeInProd-2026!",
+    "ExpirationMinutes": 60,
+    "DemoUsername": "admin",
+    "DemoPassword": "password123"
+  },
   "AggregationCache": {
     "FreshCacheDurationSeconds": 120,
     "StaleFallbackCacheDurationSeconds": 1800
+  },
+  "PerformanceAnomalyMonitor": {
+    "CheckIntervalSeconds": 60,
+    "WindowMinutes": 5,
+    "ThresholdMultiplier": 1.5,
+    "MinimumRequests": 3
   },
   "ExternalApis": {
     "GitHub": {
@@ -116,8 +130,9 @@ dotnet run --project ApiAggregator/ApiAggregator.csproj --launch-profile http
 }
 ```
 
-> **Optional GitHub Token:** Unauthenticated GitHub search is rate-limited to 10 requests/minute. To increase the limit without committing secrets, configure a token via user secrets or environment variables:
+> **Secrets & Optional GitHub Token:** For non-development environments, override `Jwt:SigningKey`, demo credentials, or add a GitHub Personal Access Token (to raise unauthenticated search rate limits) via user secrets or environment variables:
 > ```bash
+> dotnet user-secrets --project ApiAggregator set "Jwt:SigningKey" "<YOUR_32_PLUS_CHAR_SECRET>"
 > dotnet user-secrets --project ApiAggregator set "ExternalApis:GitHub:ApiToken" "<YOUR_GITHUB_PAT>"
 > ```
 
@@ -125,7 +140,36 @@ dotnet run --project ApiAggregator/ApiAggregator.csproj --launch-profile http
 
 ## API Endpoints
 
-### 1. `GET /api/aggregation`
+All aggregation and statistics endpoints require a valid **JWT Bearer token** (`Authorization: Bearer <token>`). Obtain a token first from `POST /api/auth/token` (or paste it into Scalar UI's Bearer auth panel at `/scalar/v1`).
+
+### 1. `POST /api/auth/token` *(Anonymous)*
+Authenticates using configured credentials and issues a signed HMAC-SHA256 JWT Bearer token.
+
+#### Sample Request
+```http
+POST /api/auth/token
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "password123"
+}
+```
+
+#### Sample Response (`200 OK`)
+```json
+{
+  "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "tokenType": "Bearer",
+  "expiresAt": "2026-12-30T13:50:00+00:00"
+}
+```
+
+Invalid credentials return `401 Unauthorized` with an RFC 7807 `ProblemDetails` payload.
+
+---
+
+### 2. `GET /api/aggregation` *(Requires Bearer Token)*
 Fetches data from all matching external APIs in parallel (`Task.WhenAll`), applies filtering and sorting, and returns unified results along with per-provider execution status.
 
 #### Query Parameters
@@ -144,6 +188,7 @@ Fetches data from all matching external APIs in parallel (`Task.WhenAll`), appli
 #### Sample Request
 ```http
 GET /api/aggregation?query=dotnet&sortBy=Relevance&sortOrder=Descending&limitPerProvider=2
+Authorization: Bearer <accessToken>
 ```
 
 #### Sample Response (`200 OK`)
@@ -151,7 +196,7 @@ GET /api/aggregation?query=dotnet&sortBy=Relevance&sortOrder=Descending&limitPer
 {
   "query": "dotnet",
   "totalCount": 6,
-  "generatedAt": "2026-12-29T13:20:13.6655485+00:00",
+  "generatedAt": "2026-12-30T11:20:13.6655485+00:00",
   "providers": [
     {
       "providerName": "GitHub",
@@ -215,25 +260,26 @@ GET /api/aggregation?query=dotnet&sortBy=Relevance&sortOrder=Descending&limitPer
 {
   "title": "Invalid request parameter",
   "status": 400,
-  "detail": "fromDate cannot be later than toDate. (Parameter 'query')",
+  "detail": "fromDate cannot be later than toDate.",
   "instance": "/api/aggregation"
 }
 ```
 
 ---
 
-### 2. `GET /api/statistics`
+### 3. `GET /api/statistics` *(Requires Bearer Token)*
 Returns thread-safe in-memory request metrics for every external API called, grouped into latency buckets (`< 100ms`, `100–200ms`, `> 200ms`). Cache hits are excluded so external API latency averages remain accurate.
 
 #### Sample Request
 ```http
 GET /api/statistics
+Authorization: Bearer <accessToken>
 ```
 
 #### Sample Response (`200 OK`)
 ```json
 {
-  "generatedAt": "2026-12-29T15:09:08.1434458+00:00",
+  "generatedAt": "2026-12-30T11:25:08.1434458+00:00",
   "statistics": [
     {
       "apiName": "GitHub",
@@ -276,6 +322,8 @@ GET /api/statistics
 - **Resilience (`Microsoft.Extensions.Http.Resilience` / Polly v8):** Each provider gets its own dedicated typed `HttpClient` and standard resilience pipeline (exponential backoff retries with jitter on transient errors `5xx`/`408`/`429`/network failures, per-attempt timeout, circuit breaker, and total request timeout).
 - **Two-Tier Caching & Fallback:** Successful provider responses are stored in both a **fresh cache** (default 2 min, returning `Cached` in `0ms`) and a **stale fallback cache** (default 30 min). If an upstream API fails after retries, `AggregationService` serves stale cached items (`FallbackStaleCache`) or gracefully degrades with partial results (`Failed`) without failing healthy providers.
 - **Thread-Safe Statistics:** `InMemoryStatisticsService` uses a `ConcurrentDictionary<string, ApiMetricsState>` with per-API `System.Threading.Lock` striping so writes and snapshot reads are atomic (no torn snapshots) without cross-API lock contention, while pruning old rolling samples to prevent unbounded memory growth.
+- **Performance Anomaly Monitoring (`BackgroundService`):** `PerformanceAnomalyMonitorService` runs on a `PeriodicTimer` (every 60s by default) and compares each API's rolling 5-minute average latency against its overall historical average. When the recent average exceeds the overall average by more than **50%** (`ThresholdMultiplier = 1.5`), a structured warning is logged.
+- **JWT Bearer Security:** Validates issuer, audience, lifetime, and HMAC-SHA256 signing key, uses constant-time credential comparison (`CryptographicOperations.FixedTimeEquals`), and exposes the Bearer scheme in OpenAPI/Scalar.
 - **Cooperative Cancellation:** `CancellationToken` flows from ASP.NET Core (`HttpContext.RequestAborted`) down to every outbound `HttpClient` call; client cancellations return `499 Client Closed Request` instead of being logged as `500` errors.
 
 ---
@@ -286,7 +334,7 @@ GET /api/statistics
 dotnet test ApiAggregator.sln
 ```
 
-The xUnit test suite (`ApiAggregator.Tests` — 20 tests) covers:
+The xUnit test suite (`ApiAggregator.Tests` — 27 tests) covers:
 - True parallel fan-out across providers (`TaskCompletionSource` barrier without `Task.Delay`)
 - Filtering by `category`, `source`, and date range (plus provider pre-filtering)
 - Sorting across all fields (`Relevance`, `Date`, `Title`) and directions (`Ascending`, `Descending`)
@@ -294,7 +342,9 @@ The xUnit test suite (`ApiAggregator.Tests` — 20 tests) covers:
 - Partial failure isolation and stale-cache fallback (`FallbackStaleCache`)
 - Input validation and cooperative `CancellationToken` propagation
 - Provider JSON mapping, fallback URLs, HTML snippet sanitization, and HTTP `503` handling via `StubHttpMessageHandler`
-- Bucket boundary classification (`<100ms`, `100–200ms`, `>200ms`), rolling time window via `FakeTimeProvider`, and a 20,000-write multithreaded concurrency stress test with concurrent snapshot readers
+- Bucket boundary classification (`<100ms`, `100–200ms`, `>200ms`), rolling time window via `FakeTimeProvider`, and a 20,000-write multi-threaded concurrency stress test with concurrent snapshot readers
+- Performance anomaly detection thresholds (warning logged when 5-min average > 50% above overall average; silent when within threshold or below minimum request count)
+- JWT issuance, cryptographic signature/claims verification, and rejection of invalid credentials
 
 ---
 
@@ -302,3 +352,4 @@ The xUnit test suite (`ApiAggregator.Tests` — 20 tests) covers:
 
 - **Distributed Caching & Stampede Protection:** Replace `IMemoryCache` with `.NET HybridCache` + Redis when scaling horizontally across multiple instances to share cache entries and prevent cache stampedes on cold keys.
 - **Observability:** Export request latency histograms and error counters via OpenTelemetry (Prometheus/Grafana) for multi-instance aggregation.
+- **Identity Provider:** Replace the demo credential check in `JwtTokenService` with an external OIDC/OAuth 2.0 identity provider (e.g., Microsoft Entra ID, Auth0, Keycloak) using asymmetric RS256/ES256 keys.

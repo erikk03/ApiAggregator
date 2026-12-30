@@ -1,21 +1,39 @@
 @ApiAggregator_HostAddress = http://localhost:5145
 
-### Aggregate across all 3 providers (default query = dotnet)
+### 1. Obtain a JWT Bearer token
+POST {{ApiAggregator_HostAddress}}/api/auth/token
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "password123"
+}
+
+> {%
+    client.global.set("token", response.body["accessToken"]);
+%}
+
+### 2. Aggregate across all 3 providers (default query = dotnet)
 GET {{ApiAggregator_HostAddress}}/api/aggregation?query=dotnet&limitPerProvider=5
+Authorization: Bearer {{token}}
 Accept: application/json
 
-### Filter by category and sort by date descending
+### 3. Filter by category and sort by date descending
 GET {{ApiAggregator_HostAddress}}/api/aggregation?query=dotnet&category=news&sortBy=Date&sortOrder=Descending&limitPerProvider=5
+Authorization: Bearer {{token}}
 Accept: application/json
 
-### Filter by source and date range
+### 4. Filter by source and date range
 GET {{ApiAggregator_HostAddress}}/api/aggregation?query=csharp&source=GitHub&fromDate=2024-01-01T00:00:00Z&sortBy=Relevance
+Authorization: Bearer {{token}}
 Accept: application/json
 
-### Sort by title ascending across all providers
+### 5. Sort by title ascending across all providers
 GET {{ApiAggregator_HostAddress}}/api/aggregation?query=athens&sortBy=Title&sortOrder=Ascending&limitPerProvider=3
+Authorization: Bearer {{token}}
 Accept: application/json
 
-### Retrieve per-API request statistics and performance buckets
+### 6. Retrieve per-API request statistics and performance buckets
 GET {{ApiAggregator_HostAddress}}/api/statistics
+Authorization: Bearer {{token}}
 Accept: application/json

@@ -1,9 +1,11 @@
 using ApiAggregator.Core.Interfaces;
 using ApiAggregator.Core.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ApiAggregator.Controllers;
 
+[Authorize]
 [ApiController]
 [Route("api/[controller]")]
 public sealed class StatisticsController(IStatisticsService statisticsService) : ControllerBase

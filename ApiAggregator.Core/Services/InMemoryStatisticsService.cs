@@ -44,8 +44,8 @@ public sealed class InMemoryStatisticsService(TimeProvider timeProvider) : IStat
             return null;
         }
 
-        var cutoff = timeProvider.GetUtcNow() - window;
-        return state.GetRecentAverage(cutoff);
+        var now = timeProvider.GetUtcNow();
+        return state.GetRecentAverage(now - window, now - MaxSampleRetention);
     }
 
     private sealed class ApiMetricsState(string apiName)
@@ -103,16 +103,16 @@ public sealed class InMemoryStatisticsService(TimeProvider timeProvider) : IStat
             }
         }
 
-        public double? GetRecentAverage(DateTimeOffset cutoff)
+        public double? GetRecentAverage(DateTimeOffset windowCutoff, DateTimeOffset retentionCutoff)
         {
             using (_lock.EnterScope())
             {
-                PruneExpiredSamples(cutoff - MaxSampleRetention);
+                PruneExpiredSamples(retentionCutoff);
 
                 long count = 0;
                 long total = 0;
 
-                foreach (var sample in _recentSamples.Where(sample => sample.Timestamp >= cutoff))
+                foreach (var sample in _recentSamples.Where(sample => sample.Timestamp >= windowCutoff))
                 {
                     count++;
                     total += sample.DurationMs;

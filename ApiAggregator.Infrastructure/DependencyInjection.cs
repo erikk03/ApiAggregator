@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using ApiAggregator.Core.Interfaces;
+using ApiAggregator.Infrastructure.BackgroundServices;
 using ApiAggregator.Infrastructure.Configuration;
 using ApiAggregator.Infrastructure.Integrations.GitHub;
 using ApiAggregator.Infrastructure.Integrations.HackerNews;
@@ -52,6 +53,10 @@ public static class DependencyInjection
         services.AddTransient<IExternalApiProvider>(sp => sp.GetRequiredService<GitHubApiProvider>());
         services.AddTransient<IExternalApiProvider>(sp => sp.GetRequiredService<HackerNewsApiProvider>());
         services.AddTransient<IExternalApiProvider>(sp => sp.GetRequiredService<WikipediaApiProvider>());
+
+        services.Configure<AnomalyMonitorOptions>(
+            configuration.GetSection(AnomalyMonitorOptions.SectionName));
+        services.AddHostedService<PerformanceAnomalyMonitorService>();
 
         return services;
     }
